@@ -1,9 +1,10 @@
-import type { SteamdleGameData } from "$lib/types";
+import type { GamesList } from "$lib/types";
 import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ fetch }) => {
-    const res = await fetch("/api/games");
-    const data: SteamdleGameData = await res.json();
-
-    return data;
+    const response = await fetch("/api/games");
+    const body = (await response.json()) as { games: GamesList };
+    return {
+        games: body.games,
+    };
 };

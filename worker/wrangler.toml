@@ -1,0 +1,17 @@
+"$schema" = "./node_modules/wrangler/config-schema.json"
+name = "steam-hl-data-worker"
+main = "src/index.ts"
+compatibility_date = "2026-03-17"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[[kv_namespaces]]
+binding = "STEAMDLE"
+id = "b549accf4de1408b946205e909c078c7"
+remote = true
+
+# Run midnight UTC every day
+[triggers]
+crons = ["0 4 * * *"]

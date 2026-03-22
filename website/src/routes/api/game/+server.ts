@@ -1,6 +1,6 @@
 import { json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
-import type { SteamGame, GamesResponse } from "$lib/types";
+import type { SteamGame, GamesList } from "$lib/types";
 
 export const GET: RequestHandler = async ({ url, platform }) => {
     try {
@@ -8,7 +8,7 @@ export const GET: RequestHandler = async ({ url, platform }) => {
         if (res == null) {
             return json({ error: "Failed to get games" }, { status: 500 });
         }
-        const games: GamesResponse = JSON.parse(res);
+        const games: GamesList = JSON.parse(res);
 
         const excludeAppId = url.searchParams.get("exclude");
 

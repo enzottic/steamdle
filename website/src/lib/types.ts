@@ -5,20 +5,4 @@ export interface SteamGame {
     ccu: number;
 }
 
-export type GamesResponse = Record<string, SteamGame>;
-
-export interface SteamdleGameData {
-    gameOne: SteamGame;
-    gameTwo: SteamGame;
-}
-
-export interface SteamPlayerCountResponse {
-    response: {
-        player_count: number;
-        result: number; // 1 = success
-    };
-}
-
-export interface PlayerCountData {
-    player_count: number;
-}
+export type GamesList = Record<string, SteamGame>;

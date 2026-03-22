@@ -16,3 +16,4 @@ enabled = true
 [[kv_namespaces]]
 binding = "STEAMDLE"
 id = "b549accf4de1408b946205e909c078c7"
+remote = true

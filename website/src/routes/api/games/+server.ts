@@ -1,24 +1,16 @@
-import type { GamesResponse, SteamGame } from "$lib/types";
+import type { GamesList, SteamGame } from "$lib/types";
 import { json, type RequestHandler } from "@sveltejs/kit";
 
-export const GET: RequestHandler = async ({ url, platform }) => {
+export const GET: RequestHandler = async ({ platform }) => {
     try {
-        const res = await platform?.env.STEAMDLE.get("games");
-        if (res == null) {
+        const response = await platform?.env.STEAMDLE.get("games");
+        console.log(response);
+        if (response == null) {
             return json({ error: "Failed to get games" }, { status: 500 });
         }
-
-        const games: GamesResponse = JSON.parse(res);
-        const keys = Object.keys(games);
-
-        const randomKeyOne = keys[Math.floor(Math.random() * keys.length)];
-        const randomKeyTwo = keys[Math.floor(Math.random() * keys.length)];
-        const gameOne: SteamGame = games[randomKeyOne];
-        const gameTwo: SteamGame = games[randomKeyTwo];
-
-        return json({ gameOne: gameOne, gameTwo: gameTwo });
+        const games = JSON.parse(response) as GamesList;
+        return json({ games: games });
     } catch (error) {
-        console.log("oh naurrr");
         return json({ error: "Failed to retrieve data" }, { status: 500 });
     }
 };

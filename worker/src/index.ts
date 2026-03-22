@@ -1,18 +1,28 @@
-/**
- * Welcome to Cloudflare Workers! This is your first worker.
- *
- * - Run `npm run dev` in your terminal to start a development server
- * - Open a browser tab at http://localhost:8787/ to see your worker in action
- * - Run `npm run deploy` to publish your worker
- *
- * Bind resources to your worker in `wrangler.jsonc`. After adding bindings, a type definition for the
- * `Env` object can be regenerated with `npm run cf-typegen`.
- *
- * Learn more at https://developers.cloudflare.com/workers/
- */
+import { SteamSpyResponse } from './types';
+
+interface Env {
+	STEAMDLE: KVNamespace;
+}
 
 export default {
-	async fetch(request, env, ctx): Promise<Response> {
-		return new Response('Hello World!');
+	async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+		console.log('Running worker to fetch games from SteamSpy');
+
+		const response = await fetch('https://steamspy.com/api.php?request=all&page=0');
+
+		if (!response.ok) {
+			const body = await response.text();
+			throw new Error(`SteamSpy returned ${response.status}: ${body}`);
+		}
+
+		const games: SteamSpyResponse = await response.json();
+
+		await env.STEAMDLE.put('games', JSON.stringify(games));
+		console.log('Wrote games to KV');
+	},
+
+	async fetch(request: Request, env: Env): Promise<Response> {
+		const games = await env.STEAMDLE.get('games');
+		return new Response(games, { headers: { 'Content-Type': 'application/json' } });
 	},
 } satisfies ExportedHandler<Env>;

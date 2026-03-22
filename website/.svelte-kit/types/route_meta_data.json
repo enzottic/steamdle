@@ -1,0 +1,11 @@
+{
+	"/": [
+		"src/routes/+page.server.ts"
+	],
+	"/api/games": [
+		"src/routes/api/games/+server.ts"
+	],
+	"/api/game": [
+		"src/routes/api/game/+server.ts"
+	]
+}

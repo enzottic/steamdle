@@ -1,13 +1,14 @@
 <script lang="ts">
     import { onMount } from "svelte";
-    import type { SteamGame, GamesList } from "$lib/types";
+    import type { SteamGame, GamesList, DailyGame } from "$lib/types";
     import GameCard from "./GameCard.svelte";
 
     interface Props {
         games: GamesList;
+        dailyGame: DailyGame;
     }
 
-    let { games }: Props = $props();
+    let { games, dailyGame }: Props = $props();
 
     let gameOne = $state<SteamGame | null>(null);
     let gameTwo = $state<SteamGame | null>(null);
@@ -18,6 +19,7 @@
 
     // TODO: Do other initialization stuff here (loading best score from localStorage, etc.)
     onMount(() => {
+        console.log(dailyGame);
         restartGame();
     });
 
@@ -71,26 +73,40 @@
     };
 </script>
 
-<main>
+<div class="game">
     <h1>Steamdle Mode!</h1>
+    <h2>Current Score: {currentScore}</h2>
 
-    <div>
-        <h2>Current Score: {currentScore}</h2>
-
-        {#if !gameOne || !gameTwo}
-            <p>Loading...</p>
-        {:else}
+    {#if !gameOne || !gameTwo}
+        <p>Loading...</p>
+    {:else}
+        <div class="games">
             <GameCard game={gameOne} option="one" {isRevealed} />
             <GameCard game={gameTwo} option="two" {isRevealed} />
-        {/if}
+        </div>
+    {/if}
 
-        <button onclick={() => handleGuess(true)} disabled={!guessing}
-            >Higher</button
-        >
-        <button onclick={() => handleGuess(false)} disabled={!guessing}
-            >Lower</button
-        >
+    <button onclick={() => handleGuess(true)} disabled={!guessing}
+        >Higher</button
+    >
+    <button onclick={() => handleGuess(false)} disabled={!guessing}
+        >Lower</button
+    >
 
-        <p>{resultText}</p>
-    </div>
-</main>
+    <p>{resultText}</p>
+</div>
+
+<style>
+    .game {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+    }
+
+    .games {
+        display: flex;
+        flex-direction: row;
+        gap: 2rem;
+    }
+</style>

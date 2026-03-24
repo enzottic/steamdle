@@ -4,7 +4,7 @@
     "version": "0.0.1",
     "type": "module",
     "scripts": {
-        "dev": "vite build && wrangler dev --remote",
+        "dev": "vite build && wrangler dev",
         "build": "vite build",
         "preview": "bun run build && wrangler dev",
         "prepare": "svelte-kit sync || echo ''",

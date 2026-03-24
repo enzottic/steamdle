@@ -6,3 +6,10 @@ export interface SteamGame {
 }
 
 export type GamesList = Record<string, SteamGame>;
+
+export interface DailyGameEntry {
+    gameOne: SteamGame;
+    gameTwo: SteamGame;
+}
+
+export type DailyGame = Array<DailyGameEntry>;

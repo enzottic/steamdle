@@ -5,4 +5,6 @@
     let { data }: PageProps = $props();
 </script>
 
-<Game games={data.games} />
+<main>
+    <Game games={data.games} dailyGame={data.dailyGame} />
+</main>

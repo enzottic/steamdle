@@ -11,6 +11,9 @@ import {
 
 interface Env {
 	STEAMDLE: KVNamespace;
+	// Optional Discord webhook for daily-game notifications. Set via
+	// `wrangler secret put DISCORD_WEBHOOK_URL`.
+	DISCORD_WEBHOOK_URL?: string;
 }
 
 // KV keys.
@@ -319,5 +322,50 @@ async function createDailyGame(games: SteamGamesById, env: Env) {
 	await env.STEAMDLE.put(DAILY_NUMBER_KEY, String(nextNumber));
 
 	console.log(`Wrote daily game #${nextNumber} to KV`);
+
+	await notifyDiscord(env, nextNumber, pairs);
+}
+
+/**
+ * Post a short message to a Discord webhook when a new daily game is generated.
+ * No-ops if the webhook secret is not configured. Failures are logged but never
+ * interrupt daily-game generation.
+ */
+async function notifyDiscord(
+	env: Env,
+	number: number,
+	pairs: { gameOne: SteamGame; gameTwo: SteamGame }[]
+): Promise<void> {
+	if (!env.DISCORD_WEBHOOK_URL) return;
+
+	const matchups = pairs
+		.map((pair, i) => `${i + 1}. ${pair.gameOne.name} vs ${pair.gameTwo.name}`)
+		.join('\n');
+
+	const payload = {
+		embeds: [
+			{
+				title: `🎮 Daily Steamdle #${number} generated`,
+				description: `\`\`\`\n${matchups}\n\`\`\``,
+				color: 0x66c0f4,
+				timestamp: new Date().toISOString(),
+			},
+		],
+	};
+
+	try {
+		const res = await fetch(env.DISCORD_WEBHOOK_URL, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(payload),
+		});
+		if (!res.ok && res.status !== 204) {
+			console.warn(`Discord webhook returned ${res.status}: ${await res.text()}`);
+		} else {
+			console.log(`Notified Discord of daily game #${number}`);
+		}
+	} catch (error) {
+		console.warn(`Discord webhook request failed: ${error}`);
+	}
 }
 

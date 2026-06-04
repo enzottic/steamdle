@@ -18,7 +18,7 @@
         width={460}
         height={215}
     />
-    <p>{game.name} (appid: {game.appid})</p>
+    <p>{game.name}</p>
 
     {#if option === "one" || (option === "two" && isRevealed)}
         <p>{game.ccu.toLocaleString()}</p>

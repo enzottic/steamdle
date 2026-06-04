@@ -13,3 +13,21 @@ export interface DailyGameEntry {
 }
 
 export type DailyGame = Array<DailyGameEntry>;
+
+export type GameMode = "daily" | "endless";
+
+export interface EndlessGameState {
+    mode: "endless";
+    score: number;
+    gameOneAppid: number;
+    gameTwoAppid: number;
+}
+
+export interface DailyGameState {
+    mode: "daily";
+    date: string;
+    score: number;
+    roundIndex: number;
+    completed: boolean;
+    roundResults: boolean[];
+}

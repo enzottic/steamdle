@@ -4,7 +4,6 @@ import { json, type RequestHandler } from "@sveltejs/kit";
 export const GET: RequestHandler = async ({ platform }) => {
     try {
         const response = await platform?.env.STEAMDLE.get("games");
-        console.log(response);
         if (response == null) {
             return json({ error: "Failed to get games" }, { status: 500 });
         }

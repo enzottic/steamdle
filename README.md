@@ -1,3 +1,3 @@
 # Steamdle
 
-Source code for the steamdle.syz frontend and data worker
+Source code for the [steamdle.xyz](https://steamdle.xyz) frontend and data worker

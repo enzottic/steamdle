@@ -145,4 +145,31 @@
         font-size: 0.95rem;
         color: #8f98a0;
     }
+
+    @media (max-width: 970px) {
+        .card {
+            flex: 1 1 0;
+            width: auto;
+            min-width: 0;
+            max-width: none;
+            border-radius: 8px;
+        }
+
+        .info {
+            gap: 0.25rem;
+            padding: 0.75rem 0.5rem;
+        }
+
+        .name {
+            font-size: 0.95rem;
+        }
+
+        .count {
+            font-size: 1.5rem;
+        }
+
+        .label {
+            font-size: 0.75rem;
+        }
+    }
 </style>

@@ -775,16 +775,16 @@
         background-color: #2a475e;
     }
 
-    @media (max-width: 720px) {
+    @media (max-width: 970px) {
         .game {
             padding: 1rem;
             gap: 1rem;
         }
 
         .games {
-            flex-direction: column;
+            flex-direction: row;
             width: 100%;
-            gap: 1rem;
+            gap: 0.6rem;
         }
 
         .prompt {

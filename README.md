@@ -1,1 +1,3 @@
-# Steam Higher or Lower
+# Steamdle
+
+Source code for the steamdle.syz frontend and data worker

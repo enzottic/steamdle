@@ -4,7 +4,7 @@
     "version": "0.0.1",
     "type": "module",
     "scripts": {
-        "dev": "concurrently -k -n BUILD,WRANGLER \"npm:dev:build\" \"npm:dev:wrangler\"",
+        "dev": "vite build && concurrently -k -n BUILD,WRANGLER \"npm:dev:build\" \"npm:dev:wrangler\"",
         "dev:build": "vite build --watch",
         "dev:wrangler": "wrangler dev --remote",
         "build": "vite build",

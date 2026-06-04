@@ -8,7 +8,10 @@ export const GET: RequestHandler = async ({ platform }) => {
             return json({ error: "Failed to get games" }, { status: 500 });
         }
         const dailyGame = JSON.parse(response) as DailyGame;
-        return json({ dailyGame: dailyGame });
+        const dailyNumber = Number(
+            (await platform?.env.STEAMDLE.get("daily-game-number")) ?? "0",
+        );
+        return json({ dailyGame, dailyNumber });
     } catch (error) {
         return json({ error: "Failed to retrieve data" }, { status: 500 });
     }

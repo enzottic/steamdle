@@ -2,9 +2,11 @@ import type { DailyGame, GamesList } from "$lib/types";
 import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ fetch }) => {
+    const daily = await fetchDailyGame();
     return {
         games: await fetchGames(),
-        dailyGame: await fetchDailyGame(),
+        dailyGame: daily.dailyGame,
+        dailyNumber: daily.dailyNumber,
     };
 
     async function fetchGames(): Promise<GamesList> {
@@ -13,9 +15,15 @@ export const load: PageServerLoad = async ({ fetch }) => {
         return body.games;
     }
 
-    async function fetchDailyGame(): Promise<DailyGame> {
+    async function fetchDailyGame(): Promise<{
+        dailyGame: DailyGame;
+        dailyNumber: number;
+    }> {
         const response = await fetch("/api/dailyGame");
-        const body = (await response.json()) as { dailyGame: DailyGame };
-        return body.dailyGame;
+        const body = (await response.json()) as {
+            dailyGame: DailyGame;
+            dailyNumber: number;
+        };
+        return { dailyGame: body.dailyGame, dailyNumber: body.dailyNumber ?? 0 };
     }
 };

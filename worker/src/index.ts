@@ -18,6 +18,19 @@ const ROSTER_KEY = 'roster'; // internal accumulating record of every known appi
 const CURSOR_KEY = 'poll-cursor'; // position in the roster for chunked polling
 const GAMES_KEY = 'games'; // served pool consumed by the website
 const DAILY_GAME_KEY = 'daily-game';
+const DAILY_DATE_KEY = 'daily-game-date'; // Eastern date stamp the daily was built for
+const DAILY_NUMBER_KEY = 'daily-game-number'; // incrementing puzzle number
+
+// The daily puzzle rotates at midnight US Eastern time. en-CA formats as
+// YYYY-MM-DD and the IANA zone handles EST/EDT automatically.
+function easternDateStamp(date = new Date()): string {
+	return new Intl.DateTimeFormat('en-CA', {
+		timeZone: 'America/New_York',
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit',
+	}).format(date);
+}
 
 // Steam endpoints.
 const CONCURRENT_URL =
@@ -65,7 +78,9 @@ export default {
 		);
 
 		const hasDaily = (await env.STEAMDLE.get(DAILY_GAME_KEY)) != null;
-		if (wrapped || !hasDaily) {
+		const dailyDate = await env.STEAMDLE.get(DAILY_DATE_KEY);
+		const today = easternDateStamp();
+		if (wrapped || !hasDaily || dailyDate !== today) {
 			await createDailyGame(games, env);
 		}
 	},
@@ -297,6 +312,12 @@ async function createDailyGame(games: SteamGamesById, env: Env) {
 	}
 
 	await env.STEAMDLE.put(DAILY_GAME_KEY, JSON.stringify(pairs));
-	console.log('Wrote daily game to KV');
+	await env.STEAMDLE.put(DAILY_DATE_KEY, easternDateStamp());
+
+	const previousNumber = Number((await env.STEAMDLE.get(DAILY_NUMBER_KEY)) ?? '0');
+	const nextNumber = Number.isFinite(previousNumber) ? previousNumber + 1 : 1;
+	await env.STEAMDLE.put(DAILY_NUMBER_KEY, String(nextNumber));
+
+	console.log(`Wrote daily game #${nextNumber} to KV`);
 }
 

@@ -285,11 +285,15 @@
             return;
         }
 
-        if (tryRestoreState("endless")) {
+        if (savedMode === "endless") {
+            if (tryRestoreState("endless")) {
+                return;
+            }
+            startEndlessGame();
             return;
         }
 
-        startEndlessGame();
+        startDailyGame();
     };
 
     const switchMode = (mode: GameMode) => {

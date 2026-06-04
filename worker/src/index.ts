@@ -1,7 +1,11 @@
 import {
+	Roster,
+	RosterEntry,
 	SteamChartsConcurrentResponse,
+	SteamCurrentPlayersResponse,
 	SteamGame,
 	SteamGamesById,
+	SteamMostPlayedResponse,
 	SteamStoreAppData,
 } from './types';
 
@@ -9,33 +13,277 @@ interface Env {
 	STEAMDLE: KVNamespace;
 }
 
-export default {
-	async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
-		console.log('Running worker to fetch most played games from Steam charts API');
+// KV keys.
+const ROSTER_KEY = 'roster'; // internal accumulating record of every known appid
+const CURSOR_KEY = 'poll-cursor'; // position in the roster for chunked polling
+const GAMES_KEY = 'games'; // served pool consumed by the website
+const DAILY_GAME_KEY = 'daily-game';
 
-		const response = await fetch(
-			'https://api.steampowered.com/ISteamChartsService/GetGamesByConcurrentPlayers/v1/'
+// Steam endpoints.
+const CONCURRENT_URL =
+	'https://api.steampowered.com/ISteamChartsService/GetGamesByConcurrentPlayers/v1/';
+const MOST_PLAYED_URL =
+	'https://api.steampowered.com/ISteamChartsService/GetMostPlayedGames/v1/';
+const CURRENT_PLAYERS_URL =
+	'https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/';
+
+// Cloudflare free plan allows only 50 subrequests per invocation (every fetch
+// AND every KV read/write counts). Worst-case run stays under that:
+//   2 chart fetches + POLL_BATCH + ENRICH_BATCH + ~7 KV ops.
+const POLL_BATCH = 25; // GetNumberOfCurrentPlayers calls per run
+const ENRICH_BATCH = 12; // store appdetails lookups per run
+const ROSTER_CAP = 600; // max appids retained internally
+const POOL_SIZE = 500; // max games served to the website
+
+export default {
+	async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext) {
+		console.log('Refreshing Steam player counts');
+
+		const roster = await loadRoster(env);
+		const cursor = await loadCursor(env);
+
+		// Phase 1: discover candidate appids from Steam's own chart endpoints and
+		// refresh the live concurrent counts for the current top 100.
+		const fresh = await discover(roster);
+
+		// Phase 2: re-verify a chunk of the roster against Valve's authoritative
+		// GetNumberOfCurrentPlayers endpoint, walking the roster via a cursor.
+		const { nextCursor, wrapped } = await pollRoster(roster, fresh, cursor);
+
+		// Phase 3: backfill names for games heading into the served pool.
+		await enrichMissingNames(roster);
+
+		// Phase 4: trim, persist, and (re)build the served pool.
+		trimRoster(roster);
+		const games = buildServedPool(roster);
+
+		await env.STEAMDLE.put(ROSTER_KEY, JSON.stringify(roster));
+		await env.STEAMDLE.put(CURSOR_KEY, String(nextCursor));
+		await env.STEAMDLE.put(GAMES_KEY, JSON.stringify(games));
+		console.log(
+			`Roster ${Object.keys(roster).length}, served ${Object.keys(games).length}, cursor ${nextCursor}`
 		);
 
-		if (!response.ok) {
-			const body = await response.text();
-			throw new Error(`Steam charts API returned ${response.status}: ${body}`);
+		const hasDaily = (await env.STEAMDLE.get(DAILY_GAME_KEY)) != null;
+		if (wrapped || !hasDaily) {
+			await createDailyGame(games, env);
 		}
-
-		const chartsData = (await response.json()) as SteamChartsConcurrentResponse;
-		const games = await toSteamGamesById(chartsData, env);
-
-		await env.STEAMDLE.put('games', JSON.stringify(games));
-		console.log('Wrote games to KV');
-
-		await createDailyGame(games, env);
 	},
 
 	async fetch(_request: Request, env: Env): Promise<Response> {
-		const games = await env.STEAMDLE.get('games');
+		const games = await env.STEAMDLE.get(GAMES_KEY);
 		return new Response(games, { headers: { 'Content-Type': 'application/json' } });
 	},
 } satisfies ExportedHandler<Env>;
+
+async function loadRoster(env: Env): Promise<Roster> {
+	const existing = await env.STEAMDLE.get(ROSTER_KEY);
+	if (!existing) return {};
+	try {
+		return JSON.parse(existing) as Roster;
+	} catch {
+		console.warn('Roster KV value is invalid JSON, starting fresh');
+		return {};
+	}
+}
+
+async function loadCursor(env: Env): Promise<number> {
+	const value = await env.STEAMDLE.get(CURSOR_KEY);
+	const parsed = value ? parseInt(value, 10) : 0;
+	return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+/**
+ * Pull candidate appids from Steam's chart endpoints. The concurrent-players
+ * chart gives us live counts for the top 100 (applied immediately); the
+ * most-played chart only contributes appids for later polling. Returns the set
+ * of appids whose counts were just refreshed, so polling can skip them.
+ */
+async function discover(roster: Roster): Promise<Set<string>> {
+	const now = Date.now();
+	const fresh = new Set<string>();
+
+	const concurrent = await fetchJson<SteamChartsConcurrentResponse>(CONCURRENT_URL);
+	for (const entry of concurrent?.response?.ranks ?? []) {
+		const key = String(entry.appid);
+		upsert(roster, entry.appid);
+		roster[key].ccu = entry.concurrent_in_game;
+		roster[key].lastChecked = now;
+		fresh.add(key);
+	}
+
+	const mostPlayed = await fetchJson<SteamMostPlayedResponse>(MOST_PLAYED_URL);
+	for (const entry of mostPlayed?.response?.ranks ?? []) {
+		upsert(roster, entry.appid);
+	}
+
+	return fresh;
+}
+
+/**
+ * Verify a chunk of the roster against GetNumberOfCurrentPlayers, starting at
+ * `cursor` and skipping appids already refreshed this run. Walks a stable,
+ * sorted view of the roster so the cursor advances deterministically.
+ */
+async function pollRoster(
+	roster: Roster,
+	fresh: Set<string>,
+	cursor: number
+): Promise<{ nextCursor: number; wrapped: boolean }> {
+	const keys = Object.keys(roster)
+		.filter((key) => !fresh.has(key))
+		.sort((a, b) => Number(a) - Number(b));
+
+	if (keys.length === 0) {
+		return { nextCursor: 0, wrapped: false };
+	}
+
+	const now = Date.now();
+	let index = cursor % keys.length;
+	let wrapped = false;
+	const batch = Math.min(POLL_BATCH, keys.length);
+
+	for (let i = 0; i < batch; i++) {
+		const key = keys[index];
+		const count = await fetchCurrentPlayers(Number(key));
+		if (count != null) {
+			roster[key].ccu = count;
+			roster[key].lastChecked = now;
+		}
+
+		index++;
+		if (index >= keys.length) {
+			index = 0;
+			wrapped = true;
+		}
+	}
+
+	return { nextCursor: index, wrapped };
+}
+
+async function fetchCurrentPlayers(appid: number): Promise<number | null> {
+	const data = await fetchJson<SteamCurrentPlayersResponse>(
+		`${CURRENT_PLAYERS_URL}?appid=${appid}`
+	);
+	if (data?.response?.result === 1 && typeof data.response.player_count === 'number') {
+		return data.response.player_count;
+	}
+	return null;
+}
+
+/**
+ * Backfill names/developers for the highest-ranked games that still lack real
+ * metadata, using the Steam store. Limited to ENRICH_BATCH per run to stay
+ * within the subrequest budget; names are cached so each appid is fetched once.
+ */
+async function enrichMissingNames(roster: Roster): Promise<void> {
+	const candidates = Object.values(roster)
+		.filter((entry) => entry.ccu > 0 && needsEnrichment(entry))
+		.sort((a, b) => b.ccu - a.ccu)
+		.slice(0, ENRICH_BATCH);
+
+	for (const entry of candidates) {
+		const metadata = await fetchAppMetadata(entry.appid);
+		if (metadata) {
+			entry.name = metadata.name || entry.name;
+			entry.developer = metadata.developer || entry.developer;
+			entry.imageUrl = metadata.imageUrl || entry.imageUrl;
+		}
+	}
+}
+
+async function fetchAppMetadata(
+	appid: number
+): Promise<{ name: string; developer: string; imageUrl: string } | null> {
+	const data = await fetchJson<SteamStoreAppData>(
+		`https://store.steampowered.com/api/appdetails?appids=${appid}`
+	);
+	const appData = data?.[String(appid)];
+	if (appData?.success && appData.data) {
+		return {
+			name: appData.data.name,
+			developer:
+				appData.data.developers && appData.data.developers.length > 0
+					? appData.data.developers[0]
+					: '',
+			imageUrl: appData.data.header_image || '',
+		};
+	}
+	return null;
+}
+
+/** Keep only the highest-CCU appids so the roster cannot grow without bound. */
+function trimRoster(roster: Roster): void {
+	const keys = Object.keys(roster);
+	if (keys.length <= ROSTER_CAP) return;
+
+	const survivors = new Set(
+		Object.values(roster)
+			.sort((a, b) => b.ccu - a.ccu)
+			.slice(0, ROSTER_CAP)
+			.map((entry) => String(entry.appid))
+	);
+
+	for (const key of keys) {
+		if (!survivors.has(key)) delete roster[key];
+	}
+}
+
+/** Derive the served pool: top games that have a real name and a live count. */
+function buildServedPool(roster: Roster): SteamGamesById {
+	const games: SteamGamesById = {};
+	const ranked = Object.values(roster)
+		.filter((entry) => entry.ccu > 0 && !needsName(entry))
+		.sort((a, b) => b.ccu - a.ccu)
+		.slice(0, POOL_SIZE);
+
+	for (const entry of ranked) {
+		games[String(entry.appid)] = {
+			appid: entry.appid,
+			name: entry.name,
+			developer: entry.developer,
+			ccu: entry.ccu,
+			imageUrl: entry.imageUrl,
+		};
+	}
+
+	return games;
+}
+
+function upsert(roster: Roster, appid: number): void {
+	const key = String(appid);
+	if (!roster[key]) {
+		roster[key] = { appid, name: '', developer: '', ccu: 0, lastChecked: 0, imageUrl: '' };
+	}
+}
+
+function needsName(entry: RosterEntry): boolean {
+	return entry.name === '' || entry.name.startsWith('Steam App ');
+}
+
+/**
+ * Whether an entry still needs a store lookup: either it lacks a real name or
+ * it has not yet captured its header image URL (which the store provides in the
+ * same call).
+ */
+function needsEnrichment(entry: RosterEntry): boolean {
+	return needsName(entry) || !entry.imageUrl;
+}
+
+async function fetchJson<T>(url: string): Promise<T | null> {
+	try {
+		const response = await fetch(url);
+		if (!response.ok) {
+			console.warn(`Request to ${url} returned ${response.status}`);
+			response.body?.cancel();
+			return null;
+		}
+		return (await response.json()) as T;
+	} catch (error) {
+		console.warn(`Request to ${url} failed: ${error}`);
+		return null;
+	}
+}
 
 async function createDailyGame(games: SteamGamesById, env: Env) {
 	const values = Object.values(games);
@@ -48,116 +296,7 @@ async function createDailyGame(games: SteamGamesById, env: Env) {
 		pairs.push({ gameOne: values[idxOne], gameTwo: values[idxTwo] });
 	}
 
-	await env.STEAMDLE.put('daily-game', JSON.stringify(pairs));
+	await env.STEAMDLE.put(DAILY_GAME_KEY, JSON.stringify(pairs));
 	console.log('Wrote daily game to KV');
 }
 
-async function toSteamGamesById(
-	chartsData: SteamChartsConcurrentResponse,
-	env: Env
-): Promise<SteamGamesById> {
-	let existingGames: SteamGamesById = {};
-	const existing = await env.STEAMDLE.get('games');
-
-	if (existing) {
-		try {
-			existingGames = JSON.parse(existing) as SteamGamesById;
-		} catch {
-			console.warn('Existing games KV value is invalid JSON, continuing without metadata');
-		}
-	}
-
-	const games: SteamGamesById = {};
-	const appidsToEnrich: number[] = [];
-
-	// First pass: build games object and identify which appids need enrichment
-	for (const entry of chartsData.response.ranks) {
-		const key = String(entry.appid);
-		const previous = existingGames[key];
-
-		const isPlaceholder =
-			!previous || previous.name.startsWith('Steam App ') || previous.name === '';
-
-		games[key] = {
-			appid: entry.appid,
-			name: previous?.name ?? `Steam App ${entry.appid}`,
-			developer: previous?.developer ?? '',
-			ccu: entry.concurrent_in_game,
-		};
-
-		if (isPlaceholder) {
-			appidsToEnrich.push(entry.appid);
-		}
-	}
-
-	// Enrich metadata for apps that need it
-	if (appidsToEnrich.length > 0) {
-		console.log(`Enriching metadata for ${appidsToEnrich.length} games`);
-		const enrichedMetadata = await enrichGameMetadata(appidsToEnrich);
-
-		for (const [appidStr, metadata] of Object.entries(enrichedMetadata)) {
-			const appid = parseInt(appidStr);
-			const key = String(appid);
-
-			if (games[key] && metadata) {
-				games[key].name = metadata.name || games[key].name;
-				games[key].developer = metadata.developer || games[key].developer;
-			}
-		}
-	}
-
-	return games;
-}
-
-async function enrichGameMetadata(
-	appids: number[]
-): Promise<Record<string, { name?: string; developer?: string } | null>> {
-	const result: Record<string, { name?: string; developer?: string } | null> = {};
-
-	// Fetch each app individually to avoid batch API issues
-	for (const appid of appids) {
-		try {
-			const response = await fetch(
-				`https://store.steampowered.com/api/appdetails?appids=${appid}`
-			);
-
-			if (response.status === 400) {
-				console.debug(`App ${appid} returned 400, skipping`);
-				result[String(appid)] = null;
-				continue;
-			}
-
-			if (!response.ok) {
-				console.warn(`Failed to fetch app details for ${appid}: ${response.status}`);
-				result[String(appid)] = null;
-				continue;
-			}
-
-			const data = (await response.json()) as SteamStoreAppData;
-			const appidStr = String(appid);
-
-			if (data[appidStr]) {
-				const appData = data[appidStr];
-				result[appidStr] = null;
-
-				if (appData.success && appData.data) {
-					result[appidStr] = {
-						name: appData.data.name,
-						developer:
-							appData.data.developers && appData.data.developers.length > 0
-								? appData.data.developers[0]
-								: undefined,
-					};
-				}
-			}
-
-			// Add a small delay between requests to be respectful of rate limits
-			await new Promise((resolve) => setTimeout(resolve, 50));
-		} catch (error) {
-			console.warn(`Error fetching app details for ${appid}: ${error}`);
-			result[String(appid)] = null;
-		}
-	}
-
-	return result;
-}

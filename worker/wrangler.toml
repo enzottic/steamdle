@@ -12,6 +12,7 @@ binding = "STEAMDLE"
 id = "b549accf4de1408b946205e909c078c7"
 remote = true
 
-# Run midnight UTC every day
+# Poll Steam hourly. Each run verifies a chunk of the roster against Valve's
+# GetNumberOfCurrentPlayers, staying within the free plan's 50-subrequest cap.
 [triggers]
-crons = ["0 4 * * *"]
+crons = ["0 * * * *"]

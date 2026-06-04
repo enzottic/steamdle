@@ -3,6 +3,7 @@ export interface SteamGame {
     name: string;
     developer: string;
     ccu: number;
+    imageUrl: string;
 }
 
 export type GamesList = Record<string, SteamGame>;

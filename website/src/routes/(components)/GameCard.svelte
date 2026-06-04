@@ -9,11 +9,18 @@
     }
 
     let { game, option, isRevealed }: Props = $props();
+
+    // Prefer the real header image captured during enrichment. Fall back to the
+    // legacy appid-based path for entries that have not been enriched yet.
+    const imageSrc = $derived(
+        game.imageUrl ||
+            `https://cdn.akamai.steamstatic.com/steam/apps/${game.appid}/header.jpg`,
+    );
 </script>
 
 <div>
     <img
-        src={`https://cdn.akamai.steamstatic.com/steam/apps/${game.appid}/header.jpg`}
+        src={imageSrc}
         alt={game.name}
         width={460}
         height={215}

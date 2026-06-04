@@ -64,7 +64,7 @@ export default {
 
 		// Phase 2: re-verify a chunk of the roster against Valve's authoritative
 		// GetNumberOfCurrentPlayers endpoint, walking the roster via a cursor.
-		const { nextCursor, wrapped } = await pollRoster(roster, fresh, cursor);
+		const { nextCursor } = await pollRoster(roster, fresh, cursor);
 
 		// Phase 3: backfill names for games heading into the served pool.
 		await enrichMissingNames(roster);
@@ -83,7 +83,7 @@ export default {
 		const hasDaily = (await env.STEAMDLE.get(DAILY_GAME_KEY)) != null;
 		const dailyDate = await env.STEAMDLE.get(DAILY_DATE_KEY);
 		const today = easternDateStamp();
-		if (wrapped || !hasDaily || dailyDate !== today) {
+		if (!hasDaily || dailyDate !== today) {
 			await createDailyGame(games, env);
 		}
 	},

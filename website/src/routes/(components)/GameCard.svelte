@@ -90,9 +90,11 @@
             border-color 0.12s ease;
     }
 
-    .clickable:hover:not(:disabled) {
-        transform: translateY(-4px);
-        border-color: #66c0f4;
+    @media (hover: hover) {
+        .clickable:hover:not(:disabled) {
+            transform: translateY(-4px);
+            border-color: #66c0f4;
+        }
     }
 
     .clickable:disabled {

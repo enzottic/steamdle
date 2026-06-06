@@ -303,15 +303,26 @@ async function fetchJson<T>(url: string): Promise<T | null> {
 	}
 }
 
+/** Fisher-Yates shuffle, returning a new array without mutating the input. */
+function shuffle<T>(items: T[]): T[] {
+	const result = items.slice();
+	for (let i = result.length - 1; i > 0; i--) {
+		const j = Math.floor(Math.random() * (i + 1));
+		[result[i], result[j]] = [result[j], result[i]];
+	}
+	return result;
+}
+
 async function createDailyGame(games: SteamGamesById, env: Env) {
 	const values = Object.values(games);
 	const pairs: { gameOne: SteamGame; gameTwo: SteamGame }[] = [];
 
-	for (let i = 0; i < 10; i++) {
-		const idxOne = Math.floor(Math.random() * values.length);
-		let idxTwo = Math.floor(Math.random() * (values.length - 1));
-		if (idxTwo >= idxOne) idxTwo++;
-		pairs.push({ gameOne: values[idxOne], gameTwo: values[idxTwo] });
+	// Pick 20 distinct games, then pair them up so no title repeats across the
+	// 10 rounds. Falls back gracefully if the pool somehow has fewer than 20.
+	const selection = shuffle(values).slice(0, 20);
+
+	for (let i = 0; i + 1 < selection.length; i += 2) {
+		pairs.push({ gameOne: selection[i], gameTwo: selection[i + 1] });
 	}
 
 	await env.STEAMDLE.put(DAILY_GAME_KEY, JSON.stringify(pairs));

@@ -279,11 +279,6 @@ function needsName(entry: RosterEntry): boolean {
 	return entry.name === '' || entry.name.startsWith('Steam App ');
 }
 
-/**
- * Whether an entry still needs a store lookup: either it lacks a real name or
- * it has not yet captured its header image URL (which the store provides in the
- * same call).
- */
 function needsEnrichment(entry: RosterEntry): boolean {
 	return needsName(entry) || !entry.imageUrl;
 }
@@ -303,7 +298,6 @@ async function fetchJson<T>(url: string): Promise<T | null> {
 	}
 }
 
-/** Fisher-Yates shuffle, returning a new array without mutating the input. */
 function shuffle<T>(items: T[]): T[] {
 	const result = items.slice();
 	for (let i = result.length - 1; i > 0; i--) {
@@ -337,11 +331,6 @@ async function createDailyGame(games: SteamGamesById, env: Env) {
 	await notifyDiscord(env, nextNumber, pairs);
 }
 
-/**
- * Post a short message to a Discord webhook when a new daily game is generated.
- * No-ops if the webhook secret is not configured. Failures are logged but never
- * interrupt daily-game generation.
- */
 async function notifyDiscord(
 	env: Env,
 	number: number,
@@ -379,4 +368,3 @@ async function notifyDiscord(
 		console.warn(`Discord webhook request failed: ${error}`);
 	}
 }
-

@@ -3,8 +3,6 @@ export interface SteamGame {
 	name: string;
 	developer: string;
 	ccu: number;
-	// Real Steam header image URL, captured from the store during enrichment.
-	// Newer titles use a hashed CDN path that cannot be derived from the appid.
 	imageUrl: string;
 }
 

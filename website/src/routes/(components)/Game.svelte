@@ -9,8 +9,10 @@
         DailyGameState,
     } from "$lib/types";
     import GameCard from "./GameCard.svelte";
-    import { fly } from "svelte/transition";
+    import { fade, fly } from "svelte/transition";
     import { cubicIn, cubicOut } from "svelte/easing";
+    import { Canvas } from "@threlte/core/webgpu";
+    import Scene from "./Scene.svelte";
 
     interface Props {
         games: GamesList;
@@ -424,6 +426,14 @@
         handleGuess(option === "two");
     };
 
+    const resultMessage = $derived.by(() => {
+        const ratio = dailyGame.length ? currentScore / dailyGame.length : 0;
+        if (ratio === 1) return "Perfect!";
+        if (ratio >= 0.7) return "Great run!";
+        if (ratio >= 0.4) return "Not bad!";
+        return "Tough one. Try again tomorrow!";
+    });
+
     const buildShareText = (): string => {
         const squares = dailyRoundResults
             .map((correct) => (correct ? "🟩" : "🟥"))
@@ -544,15 +554,45 @@
 </main>
 
 {#if gameMode === "daily" && dailyCompleted && !modalDismissed}
-    <div class="modal-backdrop">
-        <div class="modal" role="dialog" aria-modal="true">
+    {@const perfect = currentScore === dailyGame.length}
+    {@const great = !perfect && currentScore >= dailyGame.length * 0.8}
+    <div
+        class="modal-backdrop"
+        transition:fade={{ duration: reducedMotion ? 0 : 250 }}
+    >
+        <div
+            class="modal"
+            class:perfect
+            in:fly={{ y: 16, duration: reducedMotion ? 0 : 300, delay: reducedMotion ? 0 : 100, easing: cubicOut }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="results-title"
+        >
             <button
                 class="modal-close"
                 aria-label="Close"
                 onclick={() => (modalDismissed = true)}>×</button
             >
-            <h3 class="modal-title">Daily #{dailyNumber} complete!</h3>
-            <p class="modal-score">{currentScore}/{dailyGame.length}</p>
+            <p class="modal-label" id="results-title">Daily #{dailyNumber}</p>
+            {#if perfect}
+                <Canvas>
+                    <Scene />
+                </Canvas>
+            {:else if great}
+                <img
+                    class="modal-celebrate"
+                    src="/steamhappy.gif"
+                    alt=""
+                    width="112"
+                    height="112"
+                />
+            {/if}
+            <p class="modal-score">
+                {currentScore}<span class="modal-score-total"
+                    >/{dailyGame.length}</span
+                >
+            </p>
+            <p class="modal-message">{resultMessage}</p>
             <div class="progress">
                 {#each dailyGame as _, i}
                     <span
@@ -760,110 +800,149 @@
     }
 
     .modal {
+        position: relative;
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 1.25rem;
+        gap: 1rem;
         width: 100%;
-        max-width: 420px;
-        padding: 2rem;
-        background-color: #1b2838;
-        border: 1px solid #000000;
-        border-radius: 12px;
-        position: relative;
+        max-width: 400px;
+        padding: 2rem 2rem 1.5rem;
+        background-color: #233648;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
     }
 
     .modal-close {
         position: absolute;
-        top: 0.75rem;
-        right: 0.75rem;
+        top: 0.5rem;
+        right: 0.5rem;
         width: 2rem;
         height: 2rem;
         display: flex;
         align-items: center;
         justify-content: center;
-        background-color: transparent;
+        padding: 0;
+        background: none;
+        border: none;
         color: #8f98a0;
-        border: 1px solid #3a4452;
-        border-radius: 8px;
-        font-size: 1.4rem;
+        font-family: inherit;
+        font-size: 1.6rem;
         line-height: 1;
         cursor: pointer;
     }
 
     .modal-close:hover {
         color: #ffffff;
-        border-color: #66c0f4;
     }
 
-    .modal-title {
+    .modal-label {
         margin: 0;
-        font-size: 1.6rem;
-        font-weight: 700;
-        color: #ffffff;
+        font-size: 0.85rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #8f98a0;
+    }
+
+    .modal-celebrate {
+        display: block;
+        width: 112px;
+        height: 112px;
+        margin: -0.5rem 0 -1rem;
     }
 
     .modal-score {
         margin: 0;
-        font-size: 2.4rem;
+        font-size: 4rem;
         font-weight: 700;
-        color: #66c0f4;
+        line-height: 1;
+        color: #ffffff;
+    }
+
+    .modal-score-total {
+        font-size: 2rem;
+        color: #8f98a0;
+    }
+
+    .perfect .modal-score {
+        color: #a4d007;
+    }
+
+    .modal-message {
+        margin: -0.25rem 0 0;
+        font-size: 1.1rem;
+        font-weight: 600;
+        color: var(--font-color);
+    }
+
+    .modal .progress {
+        gap: 0.5rem;
+    }
+
+    .modal .pip {
+        width: 18px;
+        height: 18px;
     }
 
     .modal-countdown {
         display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 0.25rem;
+        align-items: baseline;
+        justify-content: space-between;
+        align-self: stretch;
+        margin-top: 0.5rem;
+        padding: 0.75rem 1rem;
+        background-color: #1b2838;
     }
 
     .modal-countdown-label {
-        font-size: 0.9rem;
+        font-size: 0.85rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
         color: #8f98a0;
     }
 
     .modal-countdown-time {
-        font-size: 1.4rem;
+        font-size: 1.3rem;
         font-weight: 600;
         color: #ffffff;
         font-variant-numeric: tabular-nums;
     }
 
     .modal-actions {
-        display: flex;
-        gap: 0.75rem;
-        flex-wrap: wrap;
-        justify-content: center;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.5rem;
+        align-self: stretch;
+    }
+
+    .share,
+    .endless-cta {
+        padding: 0.75rem 1rem;
+        border: none;
+        font-family: inherit;
+        font-size: 1.05rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.12s ease;
     }
 
     .share {
-        padding: 0.6rem 2rem;
-        background-color: #2a475e;
-        color: #ffffff;
-        border: 1px solid #000000;
-        border-radius: 8px;
-        font-family: inherit;
-        font-size: 1.05rem;
-        cursor: pointer;
+        background-color: #66c0f4;
+        color: #0e1722;
     }
 
     .share:hover {
-        background-color: #335f80;
+        background-color: #8dd0f7;
     }
 
     .endless-cta {
-        padding: 0.6rem 2rem;
-        background-color: #1b2838;
+        background-color: #324b63;
         color: #ffffff;
-        border: 1px solid #66c0f4;
-        border-radius: 8px;
-        font-family: inherit;
-        font-size: 1.05rem;
-        cursor: pointer;
     }
 
     .endless-cta:hover {
-        background-color: #2a475e;
+        background-color: #3f5e7c;
     }
 
     @media (max-width: 970px) {
@@ -910,6 +989,19 @@
 
         .site-header {
             padding: 0.75rem 1rem;
+        }
+
+        .modal {
+            padding: 1.75rem 1.25rem 1.25rem;
+        }
+
+        .progress {
+            gap: 0.5rem;
+        }
+
+        .pip {
+            width: 18px;
+            height: 18px;
         }
     }
 </style>

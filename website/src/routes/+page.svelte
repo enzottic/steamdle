@@ -15,7 +15,23 @@
     <p>
         Made by <a href="https://enzottic.me" target="_blank" rel="noopener noreferrer"
             >Enzo</a> &middot;
-        Steam is a property of Valve Corporation. 
+        Steam is a property of Valve Corporation.
+    </p>
+    <p class="credit">
+        <a
+            href="https://sketchfab.com/3d-models/steamhappy-c549b8e85e9a4360a695aded3366f4d9"
+            target="_blank"
+            rel="noopener noreferrer">SteamHappy</a
+        >
+        model by
+        <a href="https://sketchfab.com/otsosol" target="_blank" rel="noopener noreferrer"
+            >otsosol</a
+        >,
+        <a
+            href="https://creativecommons.org/licenses/by-nc/4.0/"
+            target="_blank"
+            rel="noopener noreferrer">CC BY-NC 4.0</a
+        >
     </p>
 </footer>
 
@@ -30,6 +46,11 @@
 
     .site-footer p {
         margin: 0;
+    }
+
+    .site-footer .credit {
+        margin-top: 0.25rem;
+        font-size: 0.8rem;
     }
 
     .site-footer a {

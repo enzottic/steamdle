@@ -11,21 +11,16 @@ import {
 
 interface Env {
 	STEAMDLE: KVNamespace;
-	// Optional Discord webhook for daily-game notifications. Set via
-	// `wrangler secret put DISCORD_WEBHOOK_URL`.
 	DISCORD_WEBHOOK_URL?: string;
 }
 
-// KV keys.
-const ROSTER_KEY = 'roster'; // internal accumulating record of every known appid
-const CURSOR_KEY = 'poll-cursor'; // position in the roster for chunked polling
-const GAMES_KEY = 'games'; // served pool consumed by the website
+const ROSTER_KEY = 'roster';
+const CURSOR_KEY = 'poll-cursor';
+const GAMES_KEY = 'games';
 const DAILY_GAME_KEY = 'daily-game';
-const DAILY_DATE_KEY = 'daily-game-date'; // Eastern date stamp the daily was built for
-const DAILY_NUMBER_KEY = 'daily-game-number'; // incrementing puzzle number
+const DAILY_DATE_KEY = 'daily-game-date';
+const DAILY_NUMBER_KEY = 'daily-game-number';
 
-// The daily puzzle rotates at midnight US Eastern time. en-CA formats as
-// YYYY-MM-DD and the IANA zone handles EST/EDT automatically.
 function easternDateStamp(date = new Date()): string {
 	return new Intl.DateTimeFormat('en-CA', {
 		timeZone: 'America/New_York',
@@ -35,7 +30,6 @@ function easternDateStamp(date = new Date()): string {
 	}).format(date);
 }
 
-// Steam endpoints.
 const CONCURRENT_URL =
 	'https://api.steampowered.com/ISteamChartsService/GetGamesByConcurrentPlayers/v1/';
 const MOST_PLAYED_URL =
@@ -43,20 +37,16 @@ const MOST_PLAYED_URL =
 const CURRENT_PLAYERS_URL =
 	'https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/';
 
-// Cloudflare free plan allows 50 external subrequests (fetch) per invocation;
-// KV calls count against a separate 1,000 limit. Worst-case external fetches:
-//   2 chart fetches + POLL_BATCH + ENRICH_BATCH + 1 Discord webhook = 40.
-const POLL_BATCH = 25; // GetNumberOfCurrentPlayers calls per run
-const ENRICH_BATCH = 12; // store appdetails lookups per run
-const ROSTER_CAP = 400; // hard safety cap on appids retained internally
-const POOL_SIZE = 300; // max games served to the website
+const POLL_BATCH = 25;
+const ENRICH_BATCH = 12;
+const ROSTER_CAP = 400;
+const POOL_SIZE = 300;
 
-// Eviction and daily-selection rules.
 const HOUR_MS = 60 * 60 * 1000;
-const MIN_CCU = 2000; // roughly Steam's #300 by concurrent players
-const STALE_AFTER_MS = 72 * HOUR_MS; // evict if not verified for this long
-const DAILY_MAX_AGE_MS = 24 * HOUR_MS; // daily only uses counts verified this recently
-const DAILY_SIZE = 20; // games per daily (10 pairs)
+const MIN_CCU = 2000;
+const STALE_AFTER_MS = 72 * HOUR_MS;
+const DAILY_MAX_AGE_MS = 24 * HOUR_MS;
+const DAILY_SIZE = 20;
 
 export default {
 	async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext) {
@@ -65,18 +55,12 @@ export default {
 		const roster = await loadRoster(env);
 		const cursor = await loadCursor(env);
 
-		// Phase 1: discover candidate appids from Steam's own chart endpoints and
-		// refresh the live concurrent counts for the current top 100.
 		const fresh = await discover(roster);
 
-		// Phase 2: re-verify a chunk of the roster against Valve's authoritative
-		// GetNumberOfCurrentPlayers endpoint, walking the roster via a cursor.
 		const { nextCursor } = await pollRoster(roster, fresh, cursor);
 
-		// Phase 3: backfill names for games heading into the served pool.
 		await enrichMissingNames(roster);
 
-		// Phase 4: prune, persist, and (re)build the served pool.
 		pruneRoster(roster, Date.now());
 		const games = buildServedPool(roster);
 
@@ -118,12 +102,6 @@ async function loadCursor(env: Env): Promise<number> {
 	return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
 }
 
-/**
- * Pull candidate appids from Steam's chart endpoints. The concurrent-players
- * chart gives us live counts for the top 100 (applied immediately); the
- * most-played chart only contributes appids for later polling. Returns the set
- * of appids whose counts were just refreshed, so polling can skip them.
- */
 async function discover(roster: Roster): Promise<Set<string>> {
 	const now = Date.now();
 	const fresh = new Set<string>();
@@ -145,11 +123,6 @@ async function discover(roster: Roster): Promise<Set<string>> {
 	return fresh;
 }
 
-/**
- * Verify a chunk of the roster against GetNumberOfCurrentPlayers, starting at
- * `cursor` and skipping appids already refreshed this run. Walks a stable,
- * sorted view of the roster so the cursor advances deterministically.
- */
 async function pollRoster(
 	roster: Roster,
 	fresh: Set<string>,
@@ -196,11 +169,6 @@ async function fetchCurrentPlayers(appid: number): Promise<number | null> {
 	return null;
 }
 
-/**
- * Backfill names/developers for the highest-ranked games that still lack real
- * metadata, using the Steam store. Limited to ENRICH_BATCH per run to stay
- * within the subrequest budget; names are cached so each appid is fetched once.
- */
 async function enrichMissingNames(roster: Roster): Promise<void> {
 	const candidates = Object.values(roster)
 		.filter((entry) => entry.ccu > 0 && needsEnrichment(entry))
@@ -237,15 +205,6 @@ async function fetchAppMetadata(
 	return null;
 }
 
-/**
- * Evict games that are too small or whose counts can no longer be verified,
- * then enforce ROSTER_CAP so the roster cannot grow without bound.
- *
- * - Verified games (lastChecked > 0) below MIN_CCU are dropped.
- * - Games not successfully verified within STALE_AFTER_MS are dropped. This
- *   catches delisted apps and appids whose lookups keep failing. Entries that
- *   were never verified age from `firstSeen` instead.
- */
 export function pruneRoster(roster: Roster, now: number): void {
 	for (const [key, entry] of Object.entries(roster)) {
 		if (entry.lastChecked > 0 && entry.ccu < MIN_CCU) {
@@ -253,7 +212,6 @@ export function pruneRoster(roster: Roster, now: number): void {
 			continue;
 		}
 		if (entry.lastChecked === 0 && entry.firstSeen == null) {
-			// Pre-existing entry from before firstSeen was tracked: start its clock now.
 			entry.firstSeen = now;
 		}
 		const lastVerified = entry.lastChecked || entry.firstSeen || now;
@@ -277,7 +235,6 @@ export function pruneRoster(roster: Roster, now: number): void {
 	}
 }
 
-/** Derive the served pool: top games that have a real name and a live count. */
 function buildServedPool(roster: Roster): SteamGamesById {
 	const games: SteamGamesById = {};
 	const ranked = Object.values(roster)
@@ -345,11 +302,6 @@ function shuffle<T>(items: T[]): T[] {
 	return result;
 }
 
-/**
- * Choose DAILY_SIZE distinct games for the daily. Games at or above MIN_CCU
- * whose counts were verified within DAILY_MAX_AGE_MS come first; the rest of
- * the served pool only fills in if there are not enough of them.
- */
 export function selectDailyGames(roster: Roster, games: SteamGamesById, now: number): SteamGame[] {
 	const eligible: SteamGame[] = [];
 	const fallback: SteamGame[] = [];
@@ -372,7 +324,6 @@ async function createDailyGame(roster: Roster, games: SteamGamesById, env: Env) 
 	const pairs: { gameOne: SteamGame; gameTwo: SteamGame }[] = [];
 	const selection = selectDailyGames(roster, games, Date.now());
 
-	// Pair up the distinct selection so no title repeats across the 10 rounds.
 	for (let i = 0; i + 1 < selection.length; i += 2) {
 		pairs.push({ gameOne: selection[i], gameTwo: selection[i + 1] });
 	}

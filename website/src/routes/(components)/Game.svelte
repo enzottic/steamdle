@@ -32,8 +32,6 @@
 
     const DAILY_TIME_ZONE = "America/New_York";
 
-    // The daily puzzle rotates at midnight US Eastern time. Derive the stamp in
-    // that timezone (en-CA formats as YYYY-MM-DD) so DST is handled for us.
     const easternDateStamp = (date = new Date()): string =>
         new Intl.DateTimeFormat("en-CA", {
             timeZone: DAILY_TIME_ZONE,
@@ -45,8 +43,11 @@
     const DAILY_DATE_STAMP = easternDateStamp();
 
     let gameMode = $state<GameMode>("daily");
-    let gameOne = $state<SteamGame | null>(null);
-    let gameTwo = $state<SteamGame | null>(null);
+    // svelte-ignore state_referenced_locally
+    const firstRound = dailyGame[0];
+    let gameOne = $state<SteamGame | null>(firstRound?.gameOne ?? null);
+    let gameTwo = $state<SteamGame | null>(firstRound?.gameTwo ?? null);
+    let hydrated = $state(false);
     let dailyRoundIndex = $state<number>(0);
     let dailyCompleted = $state<boolean>(false);
     let dailyRoundResults = $state<boolean[]>([]);
@@ -58,12 +59,11 @@
     let shareCopied = $state(false);
     let nextDailyCountdown = $state<string>("");
     let modalDismissed = $state(false);
-    // Endless only: the game that survives a round stays where it is, so the
-    // known game (gameOne) alternates between the left and right slot.
     let swapped = $state(false);
 
     onMount(() => {
         hydrateGameState();
+        hydrated = true;
 
         const storedBest = Number(
             localStorage.getItem(BEST_SCORE_STORAGE_KEY) ?? "0",
@@ -71,7 +71,6 @@
         bestScore = Number.isFinite(storedBest) ? storedBest : 0;
 
         const updateCountdown = () => {
-            // Time-of-day in US Eastern, so the countdown targets Eastern midnight.
             const parts = new Intl.DateTimeFormat("en-US", {
                 timeZone: DAILY_TIME_ZONE,
                 hourCycle: "h23",
@@ -197,8 +196,6 @@
 
     const applyDailyRound = () => {
         if (dailyRoundIndex >= dailyGame.length) {
-            // Keep the final matchup on screen (revealed) so the page doesn't
-            // look empty behind the completion modal.
             const lastRound = dailyGame[dailyGame.length - 1];
             gameOne = lastRound?.gameOne ?? null;
             gameTwo = lastRound?.gameTwo ?? null;
@@ -379,8 +376,6 @@
         guessing = true;
     };
 
-    // Cards leave toward their own side and the replacement enters from that
-    // same side once the old one is mostly gone.
     const reducedMotion =
         typeof window !== "undefined" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -410,8 +405,6 @@
     const SIDES = [-1, 1] as const;
 
     const handleCardSelect = (option: Role) => {
-        // Picking the unknown game means "it has more"; picking the known one
-        // means "it has fewer".
         handleGuess(option === "two");
     };
 
@@ -438,7 +431,6 @@
                 shareCopied = false;
             }, 2000);
         } catch {
-            // Clipboard was unavailable.
         }
     };
 </script>
@@ -491,9 +483,7 @@
         {/if}
     {:else}
         <p class="prompt">Which game has more concurrent players?</p>
-        <!-- Re-rendering per mode makes a mode switch swap the cards instantly;
-             the slide transitions are local, so they only run between rounds. -->
-        {#key gameMode}
+        {#key `${gameMode}-${hydrated}`}
         <div class="games">
             {#each SIDES as side, i (side)}
                 {@const role = slotRoles[i]}
@@ -655,8 +645,6 @@
         gap: 2rem;
     }
 
-    /* Outgoing and incoming cards share one grid cell so the layout doesn't
-       jump while both are on screen. */
     .slot {
         display: grid;
     }

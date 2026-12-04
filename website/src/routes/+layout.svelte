@@ -47,7 +47,6 @@
         content="Steamdle, Steam game, higher or lower, daily game, guessing game, concurrent players, Steam charts, browser game, puzzle"
     />
 
-    <!-- Open Graph -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content={SITE_NAME} />
     <meta property="og:title" content={TITLE} />
@@ -55,7 +54,6 @@
     <meta property="og:url" content={SITE_URL} />
     <meta property="og:locale" content="en_US" />
 
-    <!-- Twitter -->
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content={TITLE} />
     <meta name="twitter:description" content={DESCRIPTION} />

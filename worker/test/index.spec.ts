@@ -158,8 +158,6 @@ describe('scheduled handler', () => {
 			{ appid: number; name: string; ccu: number; imageUrl: string }
 		>;
 
-		// The two top-100 entries have live counts and enriched names, so they
-		// should be present in the served pool.
 		expect(games['730'].ccu).toBe(900000);
 		expect(games['730'].name).toBe('Game 730');
 		expect(games['730'].imageUrl).toBe('https://example.com/730.jpg');

@@ -22,7 +22,6 @@ export interface EndlessGameState {
     score: number;
     gameOneAppid: number;
     gameTwoAppid: number;
-    // True when the known game sits on the right (sides alternate each round).
     swapped?: boolean;
 }
 

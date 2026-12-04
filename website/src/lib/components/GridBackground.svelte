@@ -29,7 +29,6 @@
             linear-gradient(to bottom, var(--line) 1px, transparent 1px);
         background-size: var(--cell) var(--cell);
         background-position: center;
-        /* Fade the grid out toward the edges so it frames the content. */
         mask-image: radial-gradient(
             ellipse 75% 65% at 50% 40%,
             #000 30%,

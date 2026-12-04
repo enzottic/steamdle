@@ -21,16 +21,11 @@
         onSelect,
     }: Props = $props();
 
-    // Prefer the real header image captured during enrichment. Fall back to the
-    // legacy appid-based path for entries that have not been enriched yet.
     const imageSrc = $derived(
         game.imageUrl ||
             `https://cdn.akamai.steamstatic.com/steam/apps/${game.appid}/header.jpg`,
     );
 
-    // Animate the player count up to its real value only when this card is
-    // revealing a new count. Cards whose count is always visible (e.g. the left
-    // card in endless mode) snap to the value instead of counting up.
     const ANIMATION_MS = 1200;
     const displayCount = new Tween(0, { duration: ANIMATION_MS, easing: cubicOut });
 

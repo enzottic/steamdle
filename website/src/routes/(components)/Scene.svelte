@@ -15,9 +15,11 @@
     <OrbitControls />
 </T.PerspectiveCamera>
 
-<T.AmbientLight intensity={2} />
+<T.HemisphereLight args={["#fff4d6", "#2a3a55", 0.9]} />
 
-<T.DirectionalLight position={[0, 10, 10]} />
+<T.DirectionalLight position={[4, 6, 8]} intensity={2.2} color="#fff1d0" />
+<T.DirectionalLight position={[-6, 1, 4]} intensity={0.6} color="#9fc8ff" />
+<T.DirectionalLight position={[0, 4, -8]} intensity={1.8} color="#ffffff" />
 
 {#if $gltf}
     <T

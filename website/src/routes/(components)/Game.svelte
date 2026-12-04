@@ -12,6 +12,7 @@
     import { fade, fly } from "svelte/transition";
     import { cubicIn, cubicOut } from "svelte/easing";
     import { Canvas } from "@threlte/core/webgpu";
+    import { NoToneMapping } from "three";
     import Scene from "./Scene.svelte";
 
     interface Props {
@@ -575,7 +576,7 @@
             >
             <p class="modal-label" id="results-title">Daily #{dailyNumber}</p>
             {#if perfect}
-                <Canvas>
+                <Canvas toneMapping={NoToneMapping}>
                     <Scene />
                 </Canvas>
             {:else if great}

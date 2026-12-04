@@ -1,6 +1,7 @@
 <script lang="ts">
     import favicon from "$lib/assets/favicon.ico";
     import "../app.css";
+    import GridBackground from "$lib/components/GridBackground.svelte";
 
     let { children } = $props();
 
@@ -61,5 +62,7 @@
 
     {@html `<script type="application/ld+json">${JSON.stringify(structuredData)}<\/script>`}
 </svelte:head>
+
+<GridBackground />
 
 {@render children()}

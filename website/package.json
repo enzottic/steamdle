@@ -4,7 +4,8 @@
     "version": "0.0.1",
     "type": "module",
     "scripts": {
-        "dev": "vite build && wrangler dev",
+        "dev": "vite dev",
+        "dev:worker": "vite build && wrangler dev",
         "dev:build": "vite build",
         "dev:wrangler": "wrangler dev",
         "build": "vite build",

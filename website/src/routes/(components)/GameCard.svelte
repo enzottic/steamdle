@@ -10,6 +10,7 @@
         clickable?: boolean;
         disabled?: boolean;
         onSelect?: () => void;
+        result?: "correct" | "incorrect" | null;
     }
 
     let {
@@ -19,6 +20,7 @@
         clickable = false,
         disabled = false,
         onSelect,
+        result = null,
     }: Props = $props();
 
     const imageSrc = $derived(
@@ -43,6 +45,8 @@
     this={clickable ? "button" : "div"}
     class="card"
     class:clickable
+    class:correct={result === "correct"}
+    class:incorrect={result === "incorrect"}
     type={clickable ? "button" : undefined}
     disabled={clickable ? disabled : undefined}
     onclick={clickable ? onSelect : undefined}
@@ -69,9 +73,8 @@
         max-width: 90vw;
         margin: 0;
         padding: 0;
-        background-color: #1b2838;
-        border: 1px solid #000000;
-        border-radius: 12px;
+        background-color: #233648;
+        border: none;
         overflow: hidden;
         color: inherit;
         font-family: inherit;
@@ -82,13 +85,23 @@
         cursor: pointer;
         transition:
             transform 0.12s ease,
-            border-color 0.12s ease;
+            background-color 0.12s ease;
+    }
+
+    .card.correct,
+    .card.correct:disabled {
+        background-color: #3b5a24;
+    }
+
+    .card.incorrect,
+    .card.incorrect:disabled {
+        background-color: #5e2a2a;
     }
 
     @media (hover: hover) {
         .clickable:hover:not(:disabled) {
             transform: translateY(-4px);
-            border-color: #66c0f4;
+            background-color: #324b63;
         }
     }
 
@@ -149,7 +162,6 @@
             width: auto;
             min-width: 0;
             max-width: none;
-            border-radius: 8px;
         }
 
         .info {

@@ -60,6 +60,8 @@
     let nextDailyCountdown = $state<string>("");
     let modalDismissed = $state(false);
     let swapped = $state(false);
+    let pickedRole = $state<"one" | "two" | null>(null);
+    let scoreEl = $state<HTMLElement | null>(null);
 
     onMount(() => {
         hydrateGameState();
@@ -320,11 +322,24 @@
         startEndlessGame();
     };
 
+    const bumpScore = () => {
+        if (reducedMotion) return;
+        scoreEl?.animate(
+            [
+                { transform: "scale(1)" },
+                { transform: "scale(1.3)", color: "#66c0f4", offset: 0.4 },
+                { transform: "scale(1)" },
+            ],
+            { duration: 350, easing: "ease-out" },
+        );
+    };
+
     const handleGuess = async (guessHigher: boolean) => {
         if (!guessing || !gameOne || !gameTwo) return;
 
         guessing = false;
         isRevealed = true;
+        pickedRole = guessHigher ? "two" : "one";
 
         const wasCorrect = guessHigher
             ? gameTwo.ccu >= gameOne.ccu
@@ -335,6 +350,7 @@
         if (wasCorrect) {
             currentScore += 1;
             resultText = "Correct!";
+            bumpScore();
 
             if (gameMode === "endless") {
                 if (currentScore > bestScore) {
@@ -435,10 +451,13 @@
     };
 </script>
 
-<div class="game">
-    <div class="mode-picker">
+<header class="site-header">
+    <h1 class="brand">Steamdle</h1>
+    <p class="tagline">Daily Steam higher or lower guessing game</p>
+    <nav class="mode-tabs" aria-label="Game mode">
         <button
             class:selected={gameMode === "daily"}
+            aria-pressed={gameMode === "daily"}
             onclick={() => switchMode("daily")}
             disabled={!dailyGame.length}
         >
@@ -446,25 +465,19 @@
         </button>
         <button
             class:selected={gameMode === "endless"}
+            aria-pressed={gameMode === "endless"}
             onclick={() => switchMode("endless")}
         >
             Endless
         </button>
-    </div>
+    </nav>
+</header>
 
+<main class="game">
     <div class="status">
-        {#if gameMode === "endless"}
-            <h2 class="status-heading">
-                Score: {currentScore} &middot; Best: {bestScore}
-            </h2>
-        {:else}
-            <p class="round-counter">
-                Daily #{dailyNumber} &middot; Round {Math.min(
-                    dailyRoundIndex + 1,
-                    dailyGame.length,
-                )} / {dailyGame.length}
-            </p>
-            <div class="progress">
+        {#if gameMode === "daily"}
+            <p class="daily-label">Daily #{dailyNumber}</p>
+            <div class="progress" aria-label="Daily progress">
                 {#each dailyGame as _, i}
                     <span
                         class="pip"
@@ -488,6 +501,14 @@
             {#each SIDES as side, i (side)}
                 {@const role = slotRoles[i]}
                 {@const game = role === "one" ? gameOne : gameTwo}
+                {#if i === 1 && gameMode === "endless"}
+                    <div class="score-badge" aria-label="Score">
+                        <span class="score-value" bind:this={scoreEl}
+                            >{currentScore}</span
+                        >
+                        <span class="score-sub">best {bestScore}</span>
+                    </div>
+                {/if}
                 <div class="slot">
                     {#key game.appid}
                         <div
@@ -504,6 +525,11 @@
                                 clickable={true}
                                 disabled={!guessing}
                                 onSelect={() => handleCardSelect(role)}
+                                result={resultText && pickedRole === role
+                                    ? resultText === "Correct!"
+                                        ? "correct"
+                                        : "incorrect"
+                                    : null}
                             />
                         </div>
                     {/key}
@@ -514,8 +540,8 @@
 
     {/if}
 
-    <p class="result">{resultText}</p>
-</div>
+    <p class="visually-hidden" aria-live="polite">{resultText}</p>
+</main>
 
 {#if gameMode === "daily" && dailyCompleted && !modalDismissed}
     <div class="modal-backdrop">
@@ -560,31 +586,67 @@
         text-align: center;
         gap: 1.25rem;
         padding: 1.5rem;
+        overflow-x: clip;
     }
 
-    .mode-picker {
+    .site-header {
         display: flex;
-        gap: 0.5rem;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 1rem 1.5rem;
     }
 
-    .mode-picker button {
-        padding: 0.5rem 1.25rem;
-        background-color: #1b2838;
-        color: var(--font-color);
-        border: 1px solid #000000;
-        border-radius: 8px;
+    .brand {
+        font-size: 1.5rem;
+        font-weight: 700;
+        color: #ffffff;
+        margin: 0;
+    }
+
+    .tagline,
+    .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    .mode-tabs {
+        display: flex;
+        gap: 1.25rem;
+    }
+
+    .mode-tabs button {
+        padding: 0.25rem 0;
+        background: none;
+        border: none;
+        border-bottom: 2px solid transparent;
+        color: #8f98a0;
         font-family: inherit;
         font-size: 1rem;
+        font-weight: 600;
         cursor: pointer;
+        transition:
+            color 0.12s ease,
+            border-color 0.12s ease;
     }
 
-    .mode-picker button.selected {
-        background-color: #2a475e;
-        border-color: #66c0f4;
+    .mode-tabs button:hover:not(:disabled) {
         color: #ffffff;
     }
 
-    .mode-picker button:disabled {
+    .mode-tabs button.selected {
+        color: #ffffff;
+        border-bottom-color: #66c0f4;
+    }
+
+    .mode-tabs button:disabled {
         opacity: 0.5;
         cursor: default;
     }
@@ -595,20 +657,45 @@
         align-items: center;
         justify-content: center;
         gap: 0.5rem;
-        height: 4rem;
+        min-height: 3.5rem;
     }
 
-    .status-heading {
+    .daily-label {
         margin: 0;
-        font-size: 1.5rem;
-        font-weight: 700;
-    }
-
-    .round-counter {
-        margin: 0;
-        font-size: 1rem;
+        font-size: 0.85rem;
         font-weight: 600;
-        color: var(--font-color);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #8f98a0;
+    }
+
+    .score-badge {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        align-self: center;
+        width: 6.5rem;
+        height: 6.5rem;
+        flex-shrink: 0;
+        border-radius: 50%;
+        background-color: #233648;
+        border: 3px solid #66c0f4;
+    }
+
+    .score-value {
+        font-size: 3rem;
+        font-weight: 700;
+        line-height: 1;
+        color: #ffffff;
+    }
+
+    .score-sub {
+        font-size: 0.8rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #8f98a0;
     }
 
     .progress {
@@ -617,8 +704,8 @@
     }
 
     .pip {
-        width: 18px;
-        height: 18px;
+        width: 22px;
+        height: 22px;
         border-radius: 50%;
         background-color: #1b2838;
         border: 2px solid #3a4452;
@@ -659,13 +746,6 @@
         font-size: 1.3rem;
         font-weight: 600;
         color: #ffffff;
-    }
-
-    .result {
-        margin: 0;
-        min-height: 1.5rem;
-        font-size: 1.2rem;
-        font-weight: 600;
     }
 
     .modal-backdrop {
@@ -805,6 +885,31 @@
 
         .prompt {
             font-size: 1.1rem;
+        }
+
+        .games {
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .score-badge {
+            order: -1;
+            flex-direction: row;
+            align-items: baseline;
+            gap: 0.5rem;
+            flex-basis: 100%;
+            width: auto;
+            height: auto;
+            background: none;
+            border: none;
+        }
+
+        .score-value {
+            font-size: 2rem;
+        }
+
+        .site-header {
+            padding: 0.75rem 1rem;
         }
     }
 </style>

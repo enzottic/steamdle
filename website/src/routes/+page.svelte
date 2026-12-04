@@ -5,18 +5,11 @@
     let { data }: PageProps = $props();
 </script>
 
-<header class="site-header">
-    <h1 class="brand">Steamdle</h1>
-    <p class="tagline">Daily Steam higher or lower guessing game</p>
-</header>
-
-<main>
-    <Game
-        games={data.games}
-        dailyGame={data.dailyGame}
-        dailyNumber={data.dailyNumber}
-    />
-</main>
+<Game
+    games={data.games}
+    dailyGame={data.dailyGame}
+    dailyNumber={data.dailyNumber}
+/>
 
 <footer class="site-footer">
     <p>
@@ -27,31 +20,6 @@
 </footer>
 
 <style>
-    .site-header {
-        display: flex;
-        align-items: center;
-        padding: 1rem 1.5rem;
-    }
-
-    .brand {
-        font-size: 1.5rem;
-        font-weight: 700;
-        color: #ffffff;
-        margin: 0;
-    }
-
-    .tagline {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        padding: 0;
-        margin: -1px;
-        overflow: hidden;
-        clip: rect(0, 0, 0, 0);
-        white-space: nowrap;
-        border: 0;
-    }
-
     .site-footer {
         margin-top: auto;
         padding: 1.5rem;

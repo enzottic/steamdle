@@ -43,13 +43,20 @@ const MOST_PLAYED_URL =
 const CURRENT_PLAYERS_URL =
 	'https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/';
 
-// Cloudflare free plan allows only 50 subrequests per invocation (every fetch
-// AND every KV read/write counts). Worst-case run stays under that:
-//   2 chart fetches + POLL_BATCH + ENRICH_BATCH + ~7 KV ops.
+// Cloudflare free plan allows 50 external subrequests (fetch) per invocation;
+// KV calls count against a separate 1,000 limit. Worst-case external fetches:
+//   2 chart fetches + POLL_BATCH + ENRICH_BATCH + 1 Discord webhook = 40.
 const POLL_BATCH = 25; // GetNumberOfCurrentPlayers calls per run
 const ENRICH_BATCH = 12; // store appdetails lookups per run
-const ROSTER_CAP = 600; // max appids retained internally
-const POOL_SIZE = 500; // max games served to the website
+const ROSTER_CAP = 400; // hard safety cap on appids retained internally
+const POOL_SIZE = 300; // max games served to the website
+
+// Eviction and daily-selection rules.
+const HOUR_MS = 60 * 60 * 1000;
+const MIN_CCU = 2000; // roughly Steam's #300 by concurrent players
+const STALE_AFTER_MS = 72 * HOUR_MS; // evict if not verified for this long
+const DAILY_MAX_AGE_MS = 24 * HOUR_MS; // daily only uses counts verified this recently
+const DAILY_SIZE = 20; // games per daily (10 pairs)
 
 export default {
 	async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext) {
@@ -69,8 +76,8 @@ export default {
 		// Phase 3: backfill names for games heading into the served pool.
 		await enrichMissingNames(roster);
 
-		// Phase 4: trim, persist, and (re)build the served pool.
-		trimRoster(roster);
+		// Phase 4: prune, persist, and (re)build the served pool.
+		pruneRoster(roster, Date.now());
 		const games = buildServedPool(roster);
 
 		await env.STEAMDLE.put(ROSTER_KEY, JSON.stringify(roster));
@@ -84,7 +91,7 @@ export default {
 		const dailyDate = await env.STEAMDLE.get(DAILY_DATE_KEY);
 		const today = easternDateStamp();
 		if (!hasDaily || dailyDate !== today) {
-			await createDailyGame(games, env);
+			await createDailyGame(roster, games, env);
 		}
 	},
 
@@ -230,8 +237,31 @@ async function fetchAppMetadata(
 	return null;
 }
 
-/** Keep only the highest-CCU appids so the roster cannot grow without bound. */
-function trimRoster(roster: Roster): void {
+/**
+ * Evict games that are too small or whose counts can no longer be verified,
+ * then enforce ROSTER_CAP so the roster cannot grow without bound.
+ *
+ * - Verified games (lastChecked > 0) below MIN_CCU are dropped.
+ * - Games not successfully verified within STALE_AFTER_MS are dropped. This
+ *   catches delisted apps and appids whose lookups keep failing. Entries that
+ *   were never verified age from `firstSeen` instead.
+ */
+export function pruneRoster(roster: Roster, now: number): void {
+	for (const [key, entry] of Object.entries(roster)) {
+		if (entry.lastChecked > 0 && entry.ccu < MIN_CCU) {
+			delete roster[key];
+			continue;
+		}
+		if (entry.lastChecked === 0 && entry.firstSeen == null) {
+			// Pre-existing entry from before firstSeen was tracked: start its clock now.
+			entry.firstSeen = now;
+		}
+		const lastVerified = entry.lastChecked || entry.firstSeen || now;
+		if (now - lastVerified > STALE_AFTER_MS) {
+			delete roster[key];
+		}
+	}
+
 	const keys = Object.keys(roster);
 	if (keys.length <= ROSTER_CAP) return;
 
@@ -271,7 +301,15 @@ function buildServedPool(roster: Roster): SteamGamesById {
 function upsert(roster: Roster, appid: number): void {
 	const key = String(appid);
 	if (!roster[key]) {
-		roster[key] = { appid, name: '', developer: '', ccu: 0, lastChecked: 0, imageUrl: '' };
+		roster[key] = {
+			appid,
+			name: '',
+			developer: '',
+			ccu: 0,
+			lastChecked: 0,
+			imageUrl: '',
+			firstSeen: Date.now(),
+		};
 	}
 }
 
@@ -307,14 +345,34 @@ function shuffle<T>(items: T[]): T[] {
 	return result;
 }
 
-async function createDailyGame(games: SteamGamesById, env: Env) {
-	const values = Object.values(games);
+/**
+ * Choose DAILY_SIZE distinct games for the daily. Games at or above MIN_CCU
+ * whose counts were verified within DAILY_MAX_AGE_MS come first; the rest of
+ * the served pool only fills in if there are not enough of them.
+ */
+export function selectDailyGames(roster: Roster, games: SteamGamesById, now: number): SteamGame[] {
+	const eligible: SteamGame[] = [];
+	const fallback: SteamGame[] = [];
+
+	for (const game of Object.values(games)) {
+		const entry = roster[String(game.appid)];
+		const isEligible =
+			entry != null && game.ccu >= MIN_CCU && now - entry.lastChecked <= DAILY_MAX_AGE_MS;
+		(isEligible ? eligible : fallback).push(game);
+	}
+
+	if (eligible.length < DAILY_SIZE) {
+		console.warn(`Only ${eligible.length} eligible games for the daily; filling from the pool`);
+	}
+
+	return [...shuffle(eligible), ...shuffle(fallback)].slice(0, DAILY_SIZE);
+}
+
+async function createDailyGame(roster: Roster, games: SteamGamesById, env: Env) {
 	const pairs: { gameOne: SteamGame; gameTwo: SteamGame }[] = [];
+	const selection = selectDailyGames(roster, games, Date.now());
 
-	// Pick 20 distinct games, then pair them up so no title repeats across the
-	// 10 rounds. Falls back gracefully if the pool somehow has fewer than 20.
-	const selection = shuffle(values).slice(0, 20);
-
+	// Pair up the distinct selection so no title repeats across the 10 rounds.
 	for (let i = 0; i + 1 < selection.length; i += 2) {
 		pairs.push({ gameOne: selection[i], gameTwo: selection[i + 1] });
 	}

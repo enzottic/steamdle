@@ -9,6 +9,8 @@
         DailyGameState,
     } from "$lib/types";
     import GameCard from "./GameCard.svelte";
+    import { fly } from "svelte/transition";
+    import { cubicIn, cubicOut } from "svelte/easing";
 
     interface Props {
         games: GamesList;
@@ -24,6 +26,8 @@
     const BEST_SCORE_STORAGE_KEY = "steamdle-endless-best";
 
     const REVEAL_ANIMATION_MS = 1200;
+    const SLIDE_OUT_MS = 300;
+    const SLIDE_IN_MS = 400;
     const RESULT_PAUSE_MS = 1500;
 
     const DAILY_TIME_ZONE = "America/New_York";
@@ -54,6 +58,9 @@
     let shareCopied = $state(false);
     let nextDailyCountdown = $state<string>("");
     let modalDismissed = $state(false);
+    // Endless only: the game that survives a round stays where it is, so the
+    // known game (gameOne) alternates between the left and right slot.
+    let swapped = $state(false);
 
     onMount(() => {
         hydrateGameState();
@@ -133,6 +140,7 @@
             score: currentScore,
             gameOneAppid: gameOne.appid,
             gameTwoAppid: gameTwo.appid,
+            swapped,
         };
 
         localStorage.setItem(ENDLESS_STORAGE_KEY, JSON.stringify(state));
@@ -160,6 +168,7 @@
         currentScore = 0;
         dailyRoundIndex = 0;
         dailyCompleted = false;
+        swapped = false;
         gameOne = getRandomGame();
         gameTwo = getDistinctRandomGame(gameOne.appid);
         saveEndlessState();
@@ -176,6 +185,7 @@
         saveMode("endless");
         gameOne = restoredGameOne;
         gameTwo = restoredGameTwo;
+        swapped = state.swapped ?? false;
         currentScore = state.score;
         resultText = "";
         isRevealed = false;
@@ -345,6 +355,7 @@
                 isRevealed = false;
                 gameOne = gameTwo;
                 gameTwo = newGame;
+                swapped = !swapped;
                 saveEndlessState();
             } else {
                 await advanceDailyRound(true);
@@ -368,11 +379,39 @@
         guessing = true;
     };
 
+    // Cards leave toward their own side and the replacement enters from that
+    // same side once the old one is mostly gone.
+    const reducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const slideOut = (node: Element, side: -1 | 1) =>
+        fly(node, {
+            x: `${side * 100}vw`,
+            duration: reducedMotion ? 0 : SLIDE_OUT_MS,
+            easing: cubicIn,
+        });
+
+    const slideIn = (node: Element, side: -1 | 1) =>
+        fly(node, {
+            x: `${side * 100}vw`,
+            delay: reducedMotion ? 0 : SLIDE_OUT_MS * 0.6,
+            duration: reducedMotion ? 0 : SLIDE_IN_MS,
+            easing: cubicOut,
+        });
+
     const showCountOne = $derived(gameMode === "endless" ? true : isRevealed);
     const showCountTwo = $derived(isRevealed);
 
-    const handleCardSelect = (option: "one" | "two") => {
-        if (gameMode !== "daily") return;
+    type Role = "one" | "two";
+    const slotRoles = $derived<[Role, Role]>(
+        gameMode === "endless" && swapped ? ["two", "one"] : ["one", "two"],
+    );
+    const SIDES = [-1, 1] as const;
+
+    const handleCardSelect = (option: Role) => {
+        // Picking the unknown game means "it has more"; picking the known one
+        // means "it has fewer".
         handleGuess(option === "two");
     };
 
@@ -452,39 +491,37 @@
         {/if}
     {:else}
         <p class="prompt">Which game has more concurrent players?</p>
+        <!-- Re-rendering per mode makes a mode switch swap the cards instantly;
+             the slide transitions are local, so they only run between rounds. -->
+        {#key gameMode}
         <div class="games">
-            <GameCard
-                game={gameOne}
-                showCount={showCountOne}
-                animate={gameMode === "daily"}
-                clickable={gameMode === "daily"}
-                disabled={!guessing}
-                onSelect={() => handleCardSelect("one")}
-            />
-            <GameCard
-                game={gameTwo}
-                showCount={showCountTwo}
-                animate={true}
-                clickable={gameMode === "daily"}
-                disabled={!guessing}
-                onSelect={() => handleCardSelect("two")}
-            />
+            {#each SIDES as side, i (side)}
+                {@const role = slotRoles[i]}
+                {@const game = role === "one" ? gameOne : gameTwo}
+                <div class="slot">
+                    {#key game.appid}
+                        <div
+                            class="slot-item"
+                            in:slideIn={side}
+                            out:slideOut={side}
+                        >
+                            <GameCard
+                                {game}
+                                showCount={role === "one"
+                                    ? showCountOne
+                                    : showCountTwo}
+                                animate={role === "two" || gameMode === "daily"}
+                                clickable={true}
+                                disabled={!guessing}
+                                onSelect={() => handleCardSelect(role)}
+                            />
+                        </div>
+                    {/key}
+                </div>
+            {/each}
         </div>
+        {/key}
 
-        {#if gameMode === "endless"}
-            <div class="actions">
-                <button
-                    class="guess"
-                    onclick={() => handleGuess(true)}
-                    disabled={!guessing}>Higher</button
-                >
-                <button
-                    class="guess"
-                    onclick={() => handleGuess(false)}
-                    disabled={!guessing}>Lower</button
-                >
-            </div>
-        {/if}
     {/if}
 
     <p class="result">{resultText}</p>
@@ -618,36 +655,22 @@
         gap: 2rem;
     }
 
+    /* Outgoing and incoming cards share one grid cell so the layout doesn't
+       jump while both are on screen. */
+    .slot {
+        display: grid;
+    }
+
+    .slot-item {
+        grid-area: 1 / 1;
+        display: flex;
+    }
+
     .prompt {
         margin: 0;
         font-size: 1.3rem;
         font-weight: 600;
         color: #ffffff;
-    }
-
-    .actions {
-        display: flex;
-        gap: 1rem;
-    }
-
-    .guess {
-        padding: 0.6rem 2rem;
-        background-color: #2a475e;
-        color: #ffffff;
-        border: 1px solid #000000;
-        border-radius: 8px;
-        font-family: inherit;
-        font-size: 1.05rem;
-        cursor: pointer;
-    }
-
-    .guess:hover:not(:disabled) {
-        background-color: #335f80;
-    }
-
-    .guess:disabled {
-        opacity: 0.5;
-        cursor: default;
     }
 
     .result {
@@ -785,6 +808,11 @@
             flex-direction: row;
             width: 100%;
             gap: 0.6rem;
+        }
+
+        .slot {
+            flex: 1 1 0;
+            min-width: 0;
         }
 
         .prompt {
